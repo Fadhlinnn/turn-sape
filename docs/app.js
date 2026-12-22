@@ -9,7 +9,9 @@ const save = (k, v) => { try { localStorage.setItem(k, v) } catch {} }, load = k
 // A link ending in #new=… fills in the first screen with a house someone already planned
 let planned = null;
 try { const m = location.hash.match(/^#new=([\w-]+)$/); if (m) planned = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))) } catch {}
-let code = planned ? '' : location.hash.slice(1).match(/^[a-z0-9]{16,40}$/)?.[0] || (location.hash ? '' : load('turnsape-code'));
+// ?new always starts an empty house, even on a phone that already has one
+const NEW = new URLSearchParams(location.search).has('new');
+let code = planned || NEW ? '' : location.hash.slice(1).match(/^[a-z0-9]{16,40}$/)?.[0] || (location.hash || NEW ? '' : load('turnsape-code'));
 if (!code) code = [...crypto.getRandomValues(new Uint8Array(20))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 if (DEMO) code = 'demo';
 let me = DEMO ? 'p0' : load('turnsape-me-' + code), view = 'now', H = {}, today = Rota.tonight(), P = {};
@@ -51,6 +53,8 @@ function draw() {
   H = Sync.data(); today = Rota.tonight();
   const nav = $('#nav');
   if (!H.setup) { nav.hidden = true; return Sync.isReady() || !DATABASE ? first() : void (app.innerHTML = '<div class="in" style="padding-top:80px"><p class="m">Opening your house. This needs internet the first time.</p></div>') }
+  // Only a house that exists becomes this phone's own, so looking at an empty one changes nothing
+  if (!DEMO && load('turnsape-code') !== code) save('turnsape-code', code);
   P = Rota.plan(H.setup, H.slots, today);
   if (!people()[me]) { nav.hidden = true; return choose() }
   nav.hidden = false;
@@ -83,7 +87,7 @@ function now() {
     s += `<div class="line">${dot(x.done ? x.done.by : x.who)}<div class="grow"><b>${esc(job(i).name)}: ${esc(who(x.done ? x.done.by : x.who))}</b><p class="m">${x.done ? 'Done' : x.late ? `${x.late} day${x.late > 1 ? 's' : ''} late` : n === 0 ? 'Due today' : `Due ${nice(x.date, 1)}, in ${n} day${n > 1 ? 's' : ''}`}${!x.done && why(x) ? '. ' + esc(why(x)) : ''}</p></div>${x.done ? `<button class="txt" data-do="undo" data-k="${x.key}">Undo</button>` : can ? `<button class="alt" data-do="done" data-k="${x.key}">${x.who === me ? 'Done' : 'I did it'}</button>` : ''}</div>`;
   }
   const st = Sync.status();
-  return s + `<p class="m" style="margin-top:26px">${DEMO ? 'This is a made-up house. Try anything, nothing is saved.' : st === 'local' ? 'Only on this phone for now. Housemates can\'t see it yet.' : st === 'offline' ? 'No connection. Your changes are kept and will be sent.' : st === 'sending' ? 'Sending' : 'Everyone in the house sees this.'}</p>${DEMO && window.START_DEMO ? '' : DEMO ? '<div class="row" style="margin-top:12px"><a href="./" class="go" style="display:inline-grid;place-items:center;text-decoration:none">Make your own house</a></div>' : ''}</div>`;
+  return s + `<p class="m" style="margin-top:26px">${DEMO ? 'This is a made-up house. Try anything, nothing is saved.' : st === 'local' ? 'Only on this phone for now. Housemates can\'t see it yet.' : st === 'offline' ? 'No connection. Your changes are kept and will be sent.' : st === 'sending' ? 'Sending' : 'Everyone in the house sees this.'}</p>${DEMO && window.START_DEMO ? '' : DEMO ? '<div class="row" style="margin-top:12px"><a href="?new" class="go" style="display:inline-grid;place-items:center;text-decoration:none">Make your own house</a></div>' : ''}</div>`;
 }
 
 // Keeping it on the home screen, so nobody has to scroll through WhatsApp for the link
@@ -345,7 +349,7 @@ if (DEMO) {
   Sync.set = c => { for (const [p, v] of Object.entries(c)) { const k = p.split('/'); let o = d; for (const x of k.slice(0, -1)) o = o[x] = o[x] || {}; if (v === null) delete o[k.at(-1)]; else o[k.at(-1)] = v } draw() };
   draw();
 } else {
-  history.replaceState(null, '', '#' + code); save('turnsape-code', code);
+  history.replaceState(null, '', location.pathname + '#' + code);
   Sync.open(code, draw); draw();
 }
 if ('serviceWorker' in navigator && /^https:|localhost/.test(location.protocol + location.hostname) && !window.START_DEMO) {
