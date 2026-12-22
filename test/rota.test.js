@@ -45,6 +45,20 @@ test('weekly timetable: same week and day, same person, across months', () => {
   assert.equal(l['2027-01-19'].who, 'g'); assert.equal(R.week(s.chores.trash, '2027-01-19'), 4); // 4 weeks later, another month
   delete s.people.g; assert.ok(s.people[R.plan(s, {}, '2026-12-22').trash.list[0].who]);
 });
+test('fair shuffle: 7 nights each, every weekday once, once a week, spaced out', () => {
+  const o = 'abcdefgh'.split(''), seen = new Set();
+  for (let r = 0; r < 25; r++) {
+    const g = R.fair(o, { 1: 'g' }, { 5: ['c', 'e'], 19: ['a', 'h'] }); seen.add(g.join(''));
+    assert.equal(g.length, 56); assert.equal(g[1], 'g'); assert.ok(!'ce'.includes(g[5]) && !'ah'.includes(g[19]));
+    for (const p of o) {
+      const at = g.flatMap((x, i) => x === p ? [i] : []);
+      assert.equal(at.length, 7); assert.equal(new Set(at.map(i => i % 7)).size, 7); assert.equal(new Set(at.map(i => Math.floor(i / 7))).size, 7);
+      at.forEach((x, i) => assert.ok((at[(i + 1) % 7] - x + 56) % 56 >= 4));
+    }
+  }
+  assert.ok(seen.size > 20);
+  for (const n of [2, 3, 5, 7, 10]) { const q = Array.from({ length: n }, (_, i) => 'p' + i), g = R.fair(q); q.forEach(p => assert.equal(g.filter(x => x === p).length, 7)) }
+});
 test('the turn changes at midnight', () => { assert.equal(R.tonight(new Date(2026, 11, 22, 23, 59)), '2026-12-22'); assert.equal(R.tonight(new Date(2026, 11, 23, 0, 0)), '2026-12-23') });
 test('streak and score', () => {
   const slots = { 'trash_2026-12-02': done('a'), 'trash_2026-12-03': done('d', 'c') }, p = R.plan(S(), slots, '2026-12-04');

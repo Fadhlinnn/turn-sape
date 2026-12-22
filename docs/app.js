@@ -123,11 +123,16 @@ function house() {
 }
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-/** The 4 week timetable, with today marked. */
+/** The weekly timetable, with today marked. */
 function timetable() {
   return Object.values(H.setup.chores).filter(c => c.weekly).map(c => {
     const now = Rota.place(Rota.week(c, today), today);
-    return `<h2>${esc(c.name)} timetable</h2><table class="grid"><thead><tr><td></td>${[1, 2, 3, 4].map(w => `<th scope="col">Week ${w}</th>`).join('')}</tr></thead><tbody>${DAYS.map((d, i) => `<tr><th scope="row">${d}</th>${[0, 1, 2, 3].map(w => { const id = c.order[w * 7 + i]; return `<td${w * 7 + i === now ? ' class="now" aria-current="date"' : ''} style="--c:${colour(id)}">${esc(people()[id] ? name(id) : '?')}</td>` }).join('')}</tr>`).join('')}</tbody></table><p class="m" style="margin-top:8px">After week 4 it goes back to week 1. The outlined box is today.</p>`;
+const weeks = c.order.length / 7, parts = [];
+    for (let from = 0; from < weeks; from += 4) {
+      const ws = [0, 1, 2, 3].map(w => from + w).filter(w => w < weeks);
+      parts.push(`<table class="grid"><thead><tr><td></td>${ws.map(w => `<th scope="col">Week ${w + 1}</th>`).join('')}</tr></thead><tbody>${DAYS.map((d, i) => `<tr><th scope="row">${d}</th>${ws.map(w => { const id = c.order[w * 7 + i]; return `<td${w * 7 + i === now ? ' class="now" aria-current="date"' : ''} style="--c:${colour(id)}">${esc(people()[id] ? name(id) : '?')}</td>` }).join('')}</tr>`).join('')}</tbody></table>`);
+    }
+    return `<h2>${esc(c.name)} timetable</h2>${parts.join('<div style="height:16px"></div>')}<p class="m" style="margin-top:8px">After week ${weeks} it goes back to week 1. The outlined box is today.</p>`;
   }).join('');
 }
 
@@ -193,9 +198,10 @@ const round = c => { const own = (c.order || []).filter(i => S.order.includes(i)
 function jobExtra(i, c) {
   const pick = (id, k, now) => `<select data-c="${i}" data-f="${k}" id="${k}${i}">${S.order.map(p => `<option value="${p}" ${p === now ? 'selected' : ''}>${esc(S.people[p].name || 'New')}</option>`).join('')}</select>`;
   if (+c.every !== 1) { const r = round(c); return `<div class="wide"><label for="first${i}">Who goes first</label>${pick(i, 'first', c.first || r[(+c.offset || 0) % r.length])}</div>` }
-  if (!c.weekly) return `<div class="wide" style="margin-top:12px"><button class="alt" data-do="weekly" data-id="${i}">Use a 4 week timetable</button></div>`;
-  return `<div class="wide"><label for="now${i}">This week is</label><select id="now${i}" data-c="${i}" data-f="now">${[1, 2, 3, 4].map(w => `<option value="${w}" ${w === +c.now ? 'selected' : ''}>Week ${w}</option>`).join('')}</select>
-  ${[0, 1, 2, 3].map(w => `<details><summary>Week ${w + 1}</summary><div class="days">${DAYS.map((d, k) => `<label>${d}<select data-c="${i}" data-g="${w * 7 + k}">${S.order.map(p => `<option value="${p}" ${p === c.order[w * 7 + k] ? 'selected' : ''}>${esc(S.people[p].name || 'New')}</option>`).join('')}</select></label>`).join('')}</div></details>`).join('')}</div>`;
+  if (!c.weekly) return `<div class="wide" style="margin-top:12px"><button class="alt" data-do="weekly" data-id="${i}">Use a fair weekly timetable</button></div>`;
+  return `<div class="wide"><label for="now${i}">This week is</label><select id="now${i}" data-c="${i}" data-f="now">${c.order.map((_, k) => k / 7 + 1).filter(Number.isInteger).map(w => `<option value="${w}" ${w === +c.now ? 'selected' : ''}>Week ${w}</option>`).join('')}</select>
+  <div style="margin:12px 0 4px"><button class="alt" data-do="weekly" data-id="${i}">Shuffle fairly</button><p class="m" style="margin-top:8px">Everyone gets the same number of nights, and each day of the week once.</p></div>
+  ${c.order.map((_, k) => k / 7).filter(Number.isInteger).map(w => `<details><summary>Week ${w + 1}</summary><div class="days">${DAYS.map((d, k) => `<label>${d}<select data-c="${i}" data-g="${w * 7 + k}">${S.order.map(p => `<option value="${p}" ${p === c.order[w * 7 + k] ? 'selected' : ''}>${esc(S.people[p].name || 'New')}</option>`).join('')}</select></label>`).join('')}</div></details>`).join('')}</div>`;
 }
 function keepSettings() {
   S.order = S.order.filter(i => S.people[i].name.trim());
@@ -260,7 +266,15 @@ const actions = {
   drop: b => { S.order.splice(+b.n, 1); settings() },
   addp: () => { const id = newId(), used = S.order.map(i => S.people[i].colour); S.people[id] = { name: '', colour: Math.max(0, COLOURS.findIndex((_, i) => !used.includes(i))) }; S.order.push(id); settings(); box.querySelector(`[data-p="${id}"]`).focus() },
   mix: () => { S.order = shuffle(S.order); settings() },
-  weekly: b => { const c = S.chores[b.id]; c.weekly = true; c.every = 1; c.now = 1; c.order = Array.from({ length: 28 }, (_, k) => S.order[k % S.order.length]); settings(); $('#now' + b.id).focus() },
+  weekly: b => {
+    const c = S.chores[b.id], monday = Rota.add(today, -((Rota.day(today).getDay() + 6) % 7)), busy = {}, others = {};
+    // Whoever has another job that day is left free. Tonight stays with whoever has it now
+    for (const [i, x] of Object.entries(S.chores)) if (i !== b.id && !x.weekly && +x.every > 1) others[i] = { ...x, offset: x.first ? round(x).indexOf(x.first) : x.offset };
+    for (const { list } of Object.values(Rota.plan({ people: Object.fromEntries(S.order.map(i => [i, {}])), order: S.order, chores: others }, {}, monday, S.order.length * 7))) for (const t of list) { const at = Rota.gap(monday, t.date) % (S.order.length * 7); if (at >= 0) (busy[at] = busy[at] || []).push(t.who) }
+    const t = P[b.id]?.list.find(t => t.date === today), pin = t && S.order.includes(t.who) && !(busy[Rota.place(1, today)] || []).includes(t.who) ? { [Rota.place(1, today)]: t.who } : {};
+    c.order = Rota.fair(S.order, pin, busy); c.weekly = true; c.every = 1; c.now = 1;
+    settings(); $('#now' + b.id).focus();
+  },
   addc: () => { const id = newId(); S.chores[id] = { name: '', every: 7, start: today }; settings(); $('#c' + id).focus() },
   dropc: b => { delete S.chores[b.id]; settings() },
   invite: () => whatsapp(DATABASE || DEMO ? `Guys, tak payah gaduh pasal sampah lagi 😂 Tekan link, pilih nama, siap. Pin this one:` : 'Turn Sape'),

@@ -9,8 +9,8 @@
   4. Away?            Whoever has done the least steps in.
   5. Otherwise        the list just goes round.
 
- A job can also follow a weekly timetable: 4 weeks of 7 days, Monday first, then back to week 1.
- The weeks carry on whatever the month does. Its order then holds 28 names, one for each day.
+ A job can also follow a weekly timetable, Monday first, that starts again after its last week.
+ The weeks carry on whatever the month does. Its order then holds one name for each day.
 */
 const Rota = (() => {
   const pad = n => String(n).padStart(2, '0');
@@ -36,7 +36,7 @@ const Rota = (() => {
         const date = add(c.start, k * every);
         if (gap(today, date) > ahead || k > 2000) break;
         const slot = (slots || {})[id + '_' + date] || {}, base = round[(k + (+c.offset || 0)) % round.length];
-        const t = { key: id + '_' + date, chore: id, date, who: base, why: '', done: slot.done || null, missed: false, late: 0, week: c.weekly ? Math.floor((k + (+c.offset || 0)) % 28 / 7) + 1 : 0 };
+        const t = { key: id + '_' + date, chore: id, date, who: base, why: '', done: slot.done || null, missed: false, late: 0, week: c.weekly ? Math.floor((k + (+c.offset || 0)) % c.order.length / 7) + 1 : 0 };
         const owed = debts.findIndex(d => d.to === base && !away(d.from, date));
         if (stuck && !away(stuck, date)) { t.who = stuck; t.why = 'again' }
         else if (slot.over && people[slot.over]) { t.who = slot.over; t.why = 'swap' }
@@ -68,9 +68,43 @@ const Rota = (() => {
     return out;
   }
 
-  /** Where a day sits in the timetable: 0 is Monday of week 1, 27 is Sunday of week 4. */
+  /** Where a day sits in the timetable: 0 is Monday of week 1, 7 is Monday of week 2. */
   const place = (week, date) => (week - 1) * 7 + (day(date).getDay() + 6) % 7;
-  const week = (c, date) => Math.floor((((gap(c.start, date) + (+c.offset || 0)) % 28) + 28) % 28 / 7) + 1;
+  const week = (c, date) => { const n = c.order.length; return Math.floor((((gap(c.start, date) + (+c.offset || 0)) % n) + n) % n / 7) + 1 };
+
+  /**
+   Draws a fair timetable at random. With 8 people it lasts 8 weeks, and everyone gets
+   exactly 7 nights: each day of the week once, never twice in one week, and never close together.
+   pin holds places that are already decided. busy holds who should be left free on a day.
+  */
+  function fair(order, pin = {}, busy = {}, random = Math.random) {
+    const n = order.length, size = n * 7, apart = Math.min(4, Math.max(1, Math.floor(n / 2)));
+    for (let strict = apart; strict >= 0; strict--) for (let go = 0; go < 60; go++) {
+      const grid = Array(size).fill(null); let steps = 0;
+      const ok = (i, p) => {
+        for (let w = 0; w < n; w++) if (grid[w * 7 + i % 7] === p) return false; // one of each weekday
+        if (n > 7) for (let d = 0; d < 7; d++) if (grid[i - i % 7 + d] === p) return false; // once a week
+        for (let g = 1; g < strict; g++) if (grid[(i + g) % size] === p || grid[(i - g + size) % size] === p) return false;
+        return strict === 0 || !(busy[i] || []).includes(p);
+      };
+      for (const [i, p] of Object.entries(pin)) grid[i] = p;
+      const fill = () => {
+        if (++steps > 4000) return false;
+        // Always fill the place with the fewest people left to choose from
+        let at = -1, best = null;
+        for (let i = 0; i < size; i++) if (!grid[i]) {
+          const c = order.filter(p => ok(i, p));
+          if (!best || c.length < best.length || c.length === best.length && random() < .3) { at = i; best = c }
+          if (!c.length) return false;
+        }
+        if (at < 0) return true;
+        for (const p of best.map(p => [random(), p]).sort((a, b) => a[0] - b[0]).map(x => x[1])) { grid[at] = p; if (fill()) return true; grid[at] = null }
+        return false;
+      };
+      if (fill()) return grid;
+    }
+    return Array.from({ length: size }, (_, i) => order[i % n]); // plain turns are even too
+  }
 
   /** The one to do now: the oldest that is still open, or the next one coming. */
   const current = (list, today) => list.find(t => !t.missed && (!t.done || t.date >= today)) || null;
@@ -95,6 +129,6 @@ const Rota = (() => {
     return s;
   }
 
-  return { iso, day, add, gap, tonight, plan, place, week, current, streak, score };
+  return { iso, day, add, gap, tonight, plan, place, week, fair, current, streak, score };
 })();
 if (typeof module !== 'undefined') module.exports = Rota;
