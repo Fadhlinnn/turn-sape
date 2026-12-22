@@ -62,11 +62,11 @@ function draw() {
 
 function now() {
   const main = nightly(), t = Rota.current(P[main].list, today), last = P[main].list.filter(x => x.date < today).at(-1);
-  const verb = t.date > today && !t.done ? `Starts ${/^To/.test(nice(t.date)) ? nice(t.date).toLowerCase() : nice(t.date)}` : +job(main).every === 1 ? 'Tonight' : nice(t.date);
+  const verb = t.week && t.date === today ? `Week ${t.week}, ${Rota.day(today).toLocaleDateString('en-GB', { weekday: 'long' })}` : t.date > today && !t.done ? `Starts ${/^To/.test(nice(t.date)) ? nice(t.date).toLowerCase() : nice(t.date)}` : +job(main).every === 1 ? 'Tonight' : nice(t.date);
   const asks = Object.entries(H.asks || {}).filter(([, a]) => a.to === me && valid(a));
   const show = t.done ? t.done.by : t.who, long = Math.max(...name(show).split(' ').map(w => w.length), 4);
   let s = `<div class="hero" style="--c:${colour(show)};--fit:${Math.min(24, 145 / long)}vw"><div class="in"><div class="top"><button class="home" data-do="settings" aria-label="Edit house, people and jobs">${esc(H.setup.house || 'Our house')} <span aria-hidden="true">✎</span></button><button data-do="who">${esc(name(me))}</button></div>
-  <p class="job">${t.done ? 'Done' : esc(verb)}: ${esc(job(main).name.toLowerCase())}</p><h1>${esc(name(show))}</h1>`;
+  <p class="job">${t.done ? 'Done' + (t.week ? `, week ${t.week} ${Rota.day(t.date).toLocaleDateString('en-GB', { weekday: 'long' })}` : '') : esc(verb)}: ${esc(job(main).name.toLowerCase())}</p><h1>${esc(name(show))}</h1>`;
   if (t.done) s += `<p class="why">${t.done.by === t.who ? `Ticked at ${clock(t.done.at)}` : `Covered for ${t.who === me ? 'you' : esc(name(t.who))} at ${clock(t.done.at)}. ${t.who === me ? 'You take' : esc(name(t.who)) + ' takes'} ${t.done.by === me ? 'your' : 'the'} next turn`}</p>
   <div class="row"><button class="go" data-do="brag" data-k="${t.key}">Tell the group</button><button class="txt" data-do="undo" data-k="${t.key}">Undo</button></div>`;
   else s += `<p class="why">${esc(why(t))}</p><div class="row">${t.date > today ? '' : `<button class="go" data-do="done" data-k="${t.key}">${t.who === me ? "It's done" : `I did it for ${esc(name(t.who))}`}</button>`}${t.who === me ? `<button class="alt" data-do="swap" data-k="${t.key}">Swap</button>` : `<button class="alt" data-do="remind" data-k="${t.key}">Remind in WhatsApp</button>`}</div>`;
@@ -117,8 +117,18 @@ function house() {
   <div class="note" ${worst.length ? `style="--c:${colour(worst[0])}"` : 'style="--c:#cfd3dc"'}><b>${worst.length ? `Most missed: ${esc(worst.map(name).join(' and '))}, ${most} each`.replace(worst.length > 1 ? '' : ' each', '') : 'Nobody has missed a turn this month'}</b><p>Whoever has missed the most on the last day of the month ${esc(H.setup.forfeit || 'loses')}.</p></div>
   <h2>This month</h2><div class="score head"><span></span><span>Done</span><span>Helped</span><span>Missed</span></div>
   ${order().sort((a, b) => s[b].done - s[a].done || s[a].missed - s[b].missed).map(i => `<div class="score"><span>${dot(i)}${esc(who(i))}</span><span>${s[i].done}</span><span>${s[i].cover}</span><span>${s[i].missed}</span></div>`).join('')}
+  ${timetable()}
   <h2>What happened</h2>${past.map(t => `<div class="line"><div class="grow"><b>${esc(job(t.chore).name)}, ${nice(t.date).toLowerCase().replace(/^./, c => c.toUpperCase())}</b><p class="m">${t.done ? `${esc(who(t.done.by))}${t.done.by !== t.who ? ` for ${t.who === me ? 'you' : esc(name(t.who))}` : ''}` : `${esc(who(t.who))} missed it`}</p></div>${t.done ? `<button class="txt" data-do="undo" data-k="${t.key}">Not done</button>` : `<button class="txt" data-do="late" data-k="${t.key}">It was done</button>`}</div>`).join('') || '<p class="m">Nothing yet.</p>'}
 </div>`;
+}
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** The 4 week timetable, with today marked. */
+function timetable() {
+  return Object.values(H.setup.chores).filter(c => c.weekly).map(c => {
+    const now = Rota.place(Rota.week(c, today), today);
+    return `<h2>${esc(c.name)} timetable</h2><table class="grid"><thead><tr><td></td>${[1, 2, 3, 4].map(w => `<th scope="col">Week ${w}</th>`).join('')}</tr></thead><tbody>${DAYS.map((d, i) => `<tr><th scope="row">${d}</th>${[0, 1, 2, 3].map(w => { const id = c.order[w * 7 + i]; return `<td${w * 7 + i === now ? ' class="now" aria-current="date"' : ''} style="--c:${colour(id)}">${esc(people()[id] ? name(id) : '?')}</td>` }).join('')}</tr>`).join('')}</tbody></table><p class="m" style="margin-top:8px">After week 4 it goes back to week 1. The outlined box is today.</p>`;
+  }).join('');
 }
 
 // First time, and choosing who you are
@@ -165,15 +175,27 @@ function swapBox(k) {
 }
 let S = null; // settings being edited
 function settings() {
-  S = S || JSON.parse(JSON.stringify({ house: H.setup.house || '', forfeit: H.setup.forfeit || '', people: people(), order: order(), chores: H.setup.chores }));
+  if (!S) {
+    S = JSON.parse(JSON.stringify({ house: H.setup.house || '', forfeit: H.setup.forfeit || '', people: people(), order: order(), chores: H.setup.chores }));
+    for (const c of Object.values(S.chores)) if (c.weekly) c.now = Rota.week(c, today);
+  }
   ask(`<h2>Edit house</h2><label for="sh">House name</label><input id="sh" data-s="house" value="${esc(S.house)}" maxlength="30">
   <label>People, in order</label>${S.order.map((i, k) => `<div class="edit"><span class="dot" style="--c:${COLOURS[(S.people[i].colour || 0) % COLOURS.length]}">${k + 1}</span><input data-p="${i}" value="${esc(S.people[i].name)}" aria-label="Name" maxlength="20"><button data-do="up" data-n="${k}" aria-label="Move ${esc(S.people[i].name)} up" ${k ? '' : 'disabled style="opacity:.3"'}>↑</button><button data-do="drop" data-n="${k}" aria-label="Remove ${esc(S.people[i].name)}">✕</button></div>`).join('')}
   <div class="row" style="margin-top:4px"><button class="alt" data-do="addp">Add person</button><button class="alt" data-do="mix">Draw again</button></div>
-  <h2 style="margin-top:28px">Jobs</h2>${Object.entries(S.chores).map(([i, c]) => `<div class="job2"><div><label for="c${i}">Job</label><input id="c${i}" data-c="${i}" data-f="name" value="${esc(c.name)}" maxlength="30"></div><div><label for="e${i}">Every how many days</label><input id="e${i}" data-c="${i}" data-f="every" inputmode="numeric" value="${esc(c.every)}"></div><div><label for="d${i}">First day</label><input id="d${i}" type="date" data-c="${i}" data-f="start" value="${esc(c.start)}"></div><button class="txt" data-do="dropc" data-id="${i}" style="justify-self:start">Remove job</button></div>`).join('')}
+  <h2 style="margin-top:28px">Jobs</h2>${Object.entries(S.chores).map(([i, c]) => `<div class="job2"><div><label for="c${i}">Job</label><input id="c${i}" data-c="${i}" data-f="name" value="${esc(c.name)}" maxlength="30"></div><div><label for="e${i}">Every how many days</label><input id="e${i}" data-c="${i}" data-f="every" inputmode="numeric" value="${esc(c.every)}"></div><div><label for="d${i}">First day</label><input id="d${i}" type="date" data-c="${i}" data-f="start" value="${esc(c.start)}"></div>${jobExtra(i, c)}<button class="txt" data-do="dropc" data-id="${i}" style="justify-self:start">Remove job</button></div>`).join('')}
   <button class="alt" data-do="addc">Add job</button>
   <label for="sf">Most misses in a month…</label><input id="sf" data-s="forfeit" value="${esc(S.forfeit)}" maxlength="60" placeholder="buys teh tarik for the house">
   <p class="m" style="margin-top:14px">Changing people, their order or the days starts the list again from today. Names are safe to fix.</p>
   <div class="row"><button class="go" data-do="keep">Save</button><button class="txt" data-do="close">Cancel</button></div><p id="smsg" role="alert" style="margin-top:10px"></p>`);
+}
+const round = c => { const own = (c.order || []).filter(i => S.order.includes(i)); return own.length ? [...own, ...S.order.filter(i => !own.includes(i))] : S.order };
+/** Below each job: its weekly timetable, or who goes first. */
+function jobExtra(i, c) {
+  const pick = (id, k, now) => `<select data-c="${i}" data-f="${k}" id="${k}${i}">${S.order.map(p => `<option value="${p}" ${p === now ? 'selected' : ''}>${esc(S.people[p].name || 'New')}</option>`).join('')}</select>`;
+  if (+c.every !== 1) { const r = round(c); return `<div class="wide"><label for="first${i}">Who goes first</label>${pick(i, 'first', c.first || r[(+c.offset || 0) % r.length])}</div>` }
+  if (!c.weekly) return `<div class="wide" style="margin-top:12px"><button class="alt" data-do="weekly" data-id="${i}">Use a 4 week timetable</button></div>`;
+  return `<div class="wide"><label for="now${i}">This week is</label><select id="now${i}" data-c="${i}" data-f="now">${[1, 2, 3, 4].map(w => `<option value="${w}" ${w === +c.now ? 'selected' : ''}>Week ${w}</option>`).join('')}</select>
+  ${[0, 1, 2, 3].map(w => `<details><summary>Week ${w + 1}</summary><div class="days">${DAYS.map((d, k) => `<label>${d}<select data-c="${i}" data-g="${w * 7 + k}">${S.order.map(p => `<option value="${p}" ${p === c.order[w * 7 + k] ? 'selected' : ''}>${esc(S.people[p].name || 'New')}</option>`).join('')}</select></label>`).join('')}</div></details>`).join('')}</div>`;
 }
 function keepSettings() {
   S.order = S.order.filter(i => S.people[i].name.trim());
@@ -187,9 +209,18 @@ function keepSettings() {
   for (const [i, c] of Object.entries(S.chores)) {
     c.name = c.name.trim() || 'Job'; c.every = Math.min(365, Math.max(1, parseInt(c.every) || 1));
     if (!/^\d{4}-\d\d-\d\d$/.test(c.start)) c.start = today;
+    if (c.weekly) {
+      // Only a different timetable, or a different week, starts it again. Fixing a name does not.
+      const was = old.chores[i], w = +c.now, same = was?.weekly && Rota.week(was, today) === w && JSON.stringify(was.order) === JSON.stringify(c.order);
+      delete c.now; delete c.first; c.every = 1;
+      if (same) { c.start = was.start; c.offset = was.offset } else { c.start = today; c.offset = Rota.place(w, today) }
+      continue;
+    }
+    const first = c.first; delete c.first; delete c.now;
     const was = old.chores[i], moved = !was || was.every !== c.every || was.start !== c.start;
     if ((again || moved) && c.start < today) { while (c.start < today) c.start = Rota.add(c.start, c.every) }
     if (c.order) c.order = c.order.filter(p => S.people[p] && S.order.includes(p));
+    if (first && S.order.includes(first)) { c.offset = round(c).indexOf(first); continue }
     if ((again || !was) && !c.order) c.offset = c.every === 1 ? 0 : (Math.floor(S.order.length / 2) + k++) % S.order.length;
   }
   Object.assign(ch, { 'setup/people': Object.fromEntries(S.order.map(i => [i, S.people[i]])), 'setup/order': S.order, 'setup/chores': S.chores });
@@ -229,6 +260,7 @@ const actions = {
   drop: b => { S.order.splice(+b.n, 1); settings() },
   addp: () => { const id = newId(), used = S.order.map(i => S.people[i].colour); S.people[id] = { name: '', colour: Math.max(0, COLOURS.findIndex((_, i) => !used.includes(i))) }; S.order.push(id); settings(); box.querySelector(`[data-p="${id}"]`).focus() },
   mix: () => { S.order = shuffle(S.order); settings() },
+  weekly: b => { const c = S.chores[b.id]; c.weekly = true; c.every = 1; c.now = 1; c.order = Array.from({ length: 28 }, (_, k) => S.order[k % S.order.length]); settings(); $('#now' + b.id).focus() },
   addc: () => { const id = newId(); S.chores[id] = { name: '', every: 7, start: today }; settings(); $('#c' + id).focus() },
   dropc: b => { delete S.chores[b.id]; settings() },
   invite: () => whatsapp(DATABASE || DEMO ? `Guys, tak payah gaduh pasal sampah lagi 😂 Tekan link, pilih nama, siap. Pin this one:` : 'Turn Sape'),
@@ -246,7 +278,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const d = e.target.dataset, v = e.target.value;
   if (e.target.id === 'hn') draft.house = v; if (e.target.id === 'st') draft.start = v; if (e.target.id === 'or') draft.keep = !!v; if (d.i) draft.names[+d.i] = v;
-  if (S && d.s) S[d.s] = v; if (S && d.p) S.people[d.p].name = v; if (S && d.c) S.chores[d.c][d.f] = v;
+  if (S && d.s) S[d.s] = v; if (S && d.p) S.people[d.p].name = v; if (S && d.c) { if (d.g) S.chores[d.c].order[+d.g] = v; else S.chores[d.c][d.f] = v }
 });
 document.addEventListener('focusout', () => setTimeout(() => { if (H.setup && people()[me]) draw() }, 200));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { Sync.again(); draw() } });

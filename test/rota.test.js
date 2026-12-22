@@ -35,6 +35,16 @@ test('a job can have its own order, and pairs stay together', () => {
   assert.equal(w('sweep').slice(0, 8), 'ehdbcagf'); assert.equal(w('mop').slice(0, 8), 'cagfehdb');
   s.people.z = { name: 'z' }; s.order.push('z'); assert.equal(R.plan(s, {}, '2026-12-01', 130).sweep.list[8].who, 'z');
 });
+test('weekly timetable: same week and day, same person, across months', () => {
+  const grid = Array.from({ length: 28 }, (_, i) => 'abcdefgh'[i % 8]);
+  const s = S({ chores: { trash: { name: 'T', every: 1, weekly: true, order: grid, start: '2026-12-22', offset: R.place(4, '2026-12-22') } } });
+  const slots = {}; for (let d = '2026-12-22'; d < '2027-02-28'; d = R.add(d, 1)) { const t = R.plan(s, slots, d, 0).trash.list.at(-1); slots[t.key] = done(t.who) }
+  const l = Object.fromEntries(R.plan(s, slots, '2027-02-28').trash.list.map(t => [t.date, t]));
+  assert.equal(l['2026-12-22'].who, 'g'); assert.equal(l['2026-12-22'].week, 4);
+  assert.equal(l['2026-12-27'].who, 'd'); assert.equal(l['2026-12-28'].who, 'a'); assert.equal(l['2026-12-28'].week, 1);
+  assert.equal(l['2027-01-19'].who, 'g'); assert.equal(R.week(s.chores.trash, '2027-01-19'), 4); // 4 weeks later, another month
+  delete s.people.g; assert.ok(s.people[R.plan(s, {}, '2026-12-22').trash.list[0].who]);
+});
 test('the turn changes at midnight', () => { assert.equal(R.tonight(new Date(2026, 11, 22, 23, 59)), '2026-12-22'); assert.equal(R.tonight(new Date(2026, 11, 23, 0, 0)), '2026-12-23') });
 test('streak and score', () => {
   const slots = { 'trash_2026-12-02': done('a'), 'trash_2026-12-03': done('d', 'c') }, p = R.plan(S(), slots, '2026-12-04');

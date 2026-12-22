@@ -8,6 +8,9 @@
   3. Someone covered for you?  You take their next turn.
   4. Away?            Whoever has done the least steps in.
   5. Otherwise        the list just goes round.
+
+ A job can also follow a weekly timetable: 4 weeks of 7 days, Monday first, then back to week 1.
+ The weeks carry on whatever the month does. Its order then holds 28 names, one for each day.
 */
 const Rota = (() => {
   const pad = n => String(n).padStart(2, '0');
@@ -22,25 +25,25 @@ const Rota = (() => {
     const people = setup.people || {}, order = (setup.order || []).filter(id => people[id]);
     const out = {};
     if (!order.length) return out;
-    const away = (id, date) => Object.values(people[id].away || {}).some(a => a.from <= date && date <= a.to);
+    const away = (id, date) => !people[id] || Object.values(people[id].away || {}).some(a => a.from <= date && date <= a.to);
     for (const [id, c] of Object.entries(setup.chores || {})) {
       const every = Math.max(1, +c.every || 1), own = (c.order || []).filter(p => people[p]), list = [], debts = [], load = {};
       // A job can go round in its own order. Anyone new joins at the end of it
-      const round = own.length ? [...own, ...order.filter(p => !own.includes(p))] : order;
+      const round = c.weekly ? c.order : own.length ? [...own, ...order.filter(p => !own.includes(p))] : order;
       order.forEach(p => load[p] = 0);
       let stuck = null;
       for (let k = 0; ; k++) {
         const date = add(c.start, k * every);
         if (gap(today, date) > ahead || k > 2000) break;
         const slot = (slots || {})[id + '_' + date] || {}, base = round[(k + (+c.offset || 0)) % round.length];
-        const t = { key: id + '_' + date, chore: id, date, who: base, why: '', done: slot.done || null, missed: false, late: 0 };
+        const t = { key: id + '_' + date, chore: id, date, who: base, why: '', done: slot.done || null, missed: false, late: 0, week: c.weekly ? Math.floor((k + (+c.offset || 0)) % 28 / 7) + 1 : 0 };
         const owed = debts.findIndex(d => d.to === base && !away(d.from, date));
         if (stuck && !away(stuck, date)) { t.who = stuck; t.why = 'again' }
         else if (slot.over && people[slot.over]) { t.who = slot.over; t.why = 'swap' }
         else if (owed >= 0) { t.who = debts[owed].from; t.why = 'payback'; t.instead = base; debts.splice(owed, 1) }
         else if (away(base, date)) {
           const free = order.filter(p => !away(p, date)).sort((a, b) => load[a] - load[b] || order.indexOf(a) - order.indexOf(b));
-          if (free.length) { t.who = free[0]; t.why = 'away'; t.instead = base }
+          if (free.length || !people[base]) { t.who = free[0] || order[0]; t.why = people[base] ? 'away' : ''; t.instead = base }
         }
         // What was true when it was ticked stays true, even if the list is edited later
         if (t.done && people[t.done.who]) t.who = t.done.who;
@@ -65,6 +68,10 @@ const Rota = (() => {
     return out;
   }
 
+  /** Where a day sits in the timetable: 0 is Monday of week 1, 27 is Sunday of week 4. */
+  const place = (week, date) => (week - 1) * 7 + (day(date).getDay() + 6) % 7;
+  const week = (c, date) => Math.floor((((gap(c.start, date) + (+c.offset || 0)) % 28) + 28) % 28 / 7) + 1;
+
   /** The one to do now: the oldest that is still open, or the next one coming. */
   const current = (list, today) => list.find(t => !t.missed && (!t.done || t.date >= today)) || null;
 
@@ -88,6 +95,6 @@ const Rota = (() => {
     return s;
   }
 
-  return { iso, day, add, gap, tonight, plan, current, streak, score };
+  return { iso, day, add, gap, tonight, plan, place, week, current, streak, score };
 })();
 if (typeof module !== 'undefined') module.exports = Rota;
