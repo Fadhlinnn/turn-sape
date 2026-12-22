@@ -139,14 +139,14 @@ const weeks = c.order.length / 7, parts = [];
 // First time, and choosing who you are
 
 function first() {
-  draft = draft || (planned ? { house: planned.house || '', names: planned.people.map(p => String(p[0])), start: planned.start > today ? planned.start : today, keep: true } : { house: '', names: ['', '', '', '', '', '', '', ''], start: today, keep: false });
+  draft = draft || (planned ? { house: planned.house || '', names: planned.people.map(p => String(p[0])), start: planned.start > today ? planned.start : today, keep: true } : { house: '', names: Array(10).fill(''), start: today, keep: false });
   if (document.activeElement?.closest?.('#app')) return;
   app.innerHTML = `<div class="in start" style="padding-top:44px"><h1>Turn Sape?</h1><p style="margin-top:14px;font-size:19px">Whose turn is it? Never argue about the trash again.</p>
   <h2>Who lives here?</h2><label for="hn">House name</label><input id="hn" value="${esc(draft.house)}" placeholder="Rumah kami" maxlength="30">
-  <label>Names. ${planned ? 'In the order they take turns' : 'The first one is you'}</label>${draft.names.map((n, i) => `<input class="nm" data-i="${i}" value="${esc(n)}" placeholder="${i || planned ? 'Housemate' : 'Your name'}" aria-label="Name ${i + 1}" maxlength="20" style="margin-bottom:8px">`).join('')}
+  <label>Names. ${planned ? 'In the order they take turns' : 'The first one is you. Leave the rest empty'}</label>${draft.names.map((n, i) => `<input class="nm" data-i="${i}" value="${esc(n)}" placeholder="${i || planned ? 'Housemate' : 'Your name'}" aria-label="Name ${i + 1}" maxlength="20" style="margin-bottom:8px">`).join('')}
   <button class="txt" data-do="more">Add another person</button>
-  <label for="st">First night</label><input type="date" id="st" min="${today}" value="${draft.start}"><label for="or">Order</label><select id="or"><option value="">Draw it at random</option><option value="1" ${draft.keep ? 'selected' : ''}>Keep the order above</option></select>
-  <p class="m" style="margin-top:18px">Trash is every night. Sweeping and mopping are every 2 weeks, from the first Saturday. You can change all of it later.</p>
+  <label for="st">First night</label><input type="date" id="st" min="${today}" value="${draft.start}"><label for="or">Order</label><select id="or"><option value="">Fair random timetable</option><option value="1" ${draft.keep ? 'selected' : ''}>Keep the order above</option></select>
+  <p class="m" style="margin-top:18px">Everyone gets the same number of trash nights, and each day of the week once. Sweeping and mopping are every 2 weeks, from the first Saturday. You can change all of it later.</p>
   <div class="row" style="margin-top:18px"><button class="go" data-do="create">Start our house</button><a class="txt" href="?demo">See an example first</a></div><p id="msg" role="alert" style="margin-top:12px"></p></div>`;
 }
 function choose() {
@@ -160,15 +160,27 @@ function create() {
   if (!planned) { me = ids[0]; save('turnsape-me-' + code, me) }
   const start = draft.start >= today ? draft.start : today, jobs = chores(ids.length, start);
   if (planned) for (const [k, j] of Object.entries(planned.jobs || {})) if (jobs[k]) { if (j.name) jobs[k].name = String(j.name); if (j.order) { jobs[k].order = j.order.map(x => ids[rows.findIndex(r => r.i === x)]).filter(Boolean); jobs[k].offset = 0 } }
-  write({ setup: { house: draft.house.trim(), people, order: draft.keep ? ids : shuffle(ids), chores: jobs, forfeit: planned?.forfeit || 'buys teh tarik for the house' } });
+  const order = draft.keep ? ids : shuffle(ids);
+  if (!draft.keep) Object.assign(jobs.trash, { weekly: true, order: fairOrder(order, jobs, start), offset: Rota.place(1, start) });
+  write({ setup: { house: draft.house.trim(), people, order, chores: jobs, forfeit: planned?.forfeit || 'buys teh tarik for the house' } });
   view = 'now'; draw(); reveal(start);
 }
 function chores(n, start) {
   const sat = Rota.add(start, (6 - Rota.day(start).getDay() + 7) % 7);
-  return { trash: { name: 'Trash', every: 1, start, offset: 0 }, sweep: { name: 'Sweep the floor', every: 14, start: sat, offset: Math.floor(n / 2) }, mop: { name: 'Mop the floor', every: 14, start: sat, offset: Math.floor(n / 2) + 1 } };
+  return { trash: { name: 'Trash', every: 1, start, offset: 0 }, sweep: { name: 'Sweep the floor', every: 14, start: sat, offset: Math.floor(n / 2) }, mop: { name: 'Mop the floor', every: 14, start: sat, offset: 0 } };
+}
+/** A fair timetable whose week 1 holds this date. Whoever has another job that day is left free. */
+function fairOrder(ids, jobs, date, tonight) {
+  const monday = Rota.add(date, -((Rota.day(date).getDay() + 6) % 7)), size = ids.length * 7, busy = {}, others = Object.fromEntries(Object.entries(jobs).filter(([, x]) => !x.weekly && +x.every > 1));
+  for (const { list } of Object.values(Rota.plan({ people: Object.fromEntries(ids.map(i => [i, {}])), order: ids, chores: others }, {}, monday, size))) for (const t of list) { const at = Rota.gap(monday, t.date) % size; if (at >= 0) (busy[at] = busy[at] || []).push(t.who) }
+  const now = Rota.place(1, date);
+  return Rota.fair(ids, ids.includes(tonight) && !(busy[now] || []).includes(tonight) ? { [now]: tonight } : {}, busy);
 }
 function shuffle(a) { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [a[i], a[j]] = [a[j], a[i]] } return a }
-function reveal(start) { ask(`<h2>Here's the order</h2>${order().map((i, k) => `<div class="line">${dot(i)}<b class="grow">${esc(name(i))}</b><span class="m">${nice(Rota.add(start, k))}</span></div>`).join('')}<div class="row"><button class="go" data-do="invite">Invite housemates</button><button class="alt" data-do="close">Close</button></div>`) }
+function reveal(start) {
+  const first = P[nightly()].list.filter(t => t.date >= start).slice(0, 7);
+  ask(`<h2>Your first week</h2>${first.map(t => `<div class="line">${dot(t.who)}<b class="grow">${esc(name(t.who))}</b><span class="m">${nice(t.date)}</span></div>`).join('')}<p class="m" style="margin-top:12px">The full timetable is under House.</p><div class="row"><button class="go" data-do="invite">Invite housemates</button><button class="alt" data-do="close">Close</button></div>`);
+}
 
 // Boxes
 
@@ -190,7 +202,7 @@ function settings() {
   <h2 style="margin-top:28px">Jobs</h2>${Object.entries(S.chores).map(([i, c]) => `<div class="job2"><div><label for="c${i}">Job</label><input id="c${i}" data-c="${i}" data-f="name" value="${esc(c.name)}" maxlength="30"></div><div><label for="e${i}">Every how many days</label><input id="e${i}" data-c="${i}" data-f="every" inputmode="numeric" value="${esc(c.every)}"></div><div><label for="d${i}">First day</label><input id="d${i}" type="date" data-c="${i}" data-f="start" value="${esc(c.start)}"></div>${jobExtra(i, c)}<button class="txt" data-do="dropc" data-id="${i}" style="justify-self:start">Remove job</button></div>`).join('')}
   <button class="alt" data-do="addc">Add job</button>
   <label for="sf">Most misses in a month…</label><input id="sf" data-s="forfeit" value="${esc(S.forfeit)}" maxlength="60" placeholder="buys teh tarik for the house">
-  <p class="m" style="margin-top:14px">Changing people, their order or the days starts the list again from today. Names are safe to fix.</p>
+  <p class="m" style="margin-top:14px">Adding or removing people draws a new fair timetable from today. Fixing a name changes nothing else.</p>
   <div class="row"><button class="go" data-do="keep">Save</button><button class="txt" data-do="close">Cancel</button></div><p id="smsg" role="alert" style="margin-top:10px"></p>`);
 }
 const round = c => { const own = (c.order || []).filter(i => S.order.includes(i)); return own.length ? [...own, ...S.order.filter(i => !own.includes(i))] : S.order };
@@ -207,21 +219,20 @@ function keepSettings() {
   S.order = S.order.filter(i => S.people[i].name.trim());
   if (S.order.length < 2) return $('#smsg').textContent = 'Keep at least 2 people';
   if (!Object.keys(S.chores).length) return $('#smsg').textContent = 'Keep at least 1 job';
-  for (const c of Object.values(S.chores)) if (c.weekly) {
-    const out = S.order.filter(i => !c.order.includes(i)), gone = c.order.some(i => !S.order.includes(i));
-    if (out.length || gone) return $('#smsg').textContent = `${out.length ? out.map(i => S.people[i].name).join(' and ') + (out.length > 1 ? ' have' : ' has') : 'Someone who left still has'} ${out.length ? 'no' : ''} nights in ${c.name}. Press Shuffle fairly above, then save`.replace(/ +/g, ' ');
-  }
   const old = H.setup, ch = { 'setup/house': S.house.trim(), 'setup/forfeit': S.forfeit.trim() };
   const again = JSON.stringify(old.order) !== JSON.stringify(S.order), pairs = {};
   for (const i of S.order) S.people[i].name = S.people[i].name.trim();
   // Past nights stay in the list, so only a real change to who or when starts it again
   let k = 0;
-  for (const [i, c] of Object.entries(S.chores)) {
+  for (const [i, c] of Object.entries(S.chores).sort(([, a], [, b]) => !!a.weekly - !!b.weekly)) {
     c.name = c.name.trim() || 'Job'; c.every = Math.min(365, Math.max(1, parseInt(c.every) || 1));
     if (!/^\d{4}-\d\d-\d\d$/.test(c.start)) c.start = today;
     if (c.weekly) {
       // Only a different timetable, or a different week, starts it again. Fixing a name does not.
-      const was = old.chores[i], w = +c.now, same = was?.weekly && Rota.week(was, today) === w && JSON.stringify(was.order) === JSON.stringify(c.order);
+      const was = old.chores[i], moved = S.order.some(p => !c.order.includes(p)) || c.order.some(p => !S.order.includes(p));
+      // Someone moved in or out: draw it again, so everyone still gets the same number of nights
+      if (moved) { c.order = fairOrder(S.order, S.chores, today, P[i]?.list.find(t => t.date === today)?.who); c.now = 1 }
+      const w = +c.now, same = was?.weekly && Rota.week(was, today) === w && JSON.stringify(was.order) === JSON.stringify(c.order);
       delete c.now; delete c.first; c.every = 1;
       if (same) { c.start = was.start; c.offset = was.offset } else { c.start = today; c.offset = Rota.place(w, today) }
       continue;
@@ -282,12 +293,10 @@ const actions = {
   addp: () => { const id = newId(), used = S.order.map(i => S.people[i].colour); S.people[id] = { name: '', colour: Math.max(0, COLOURS.findIndex((_, i) => !used.includes(i))) }; S.order.push(id); settings(); box.querySelector(`[data-p="${id}"]`).focus() },
   mix: () => { S.order = shuffle(S.order); settings() },
   weekly: b => {
-    const c = S.chores[b.id], monday = Rota.add(today, -((Rota.day(today).getDay() + 6) % 7)), busy = {}, others = {};
-    // Whoever has another job that day is left free. Tonight stays with whoever has it now
-    for (const [i, x] of Object.entries(S.chores)) if (i !== b.id && !x.weekly && +x.every > 1) others[i] = { ...x, offset: x.first ? round(x).indexOf(x.first) : x.offset };
-    for (const { list } of Object.values(Rota.plan({ people: Object.fromEntries(S.order.map(i => [i, {}])), order: S.order, chores: others }, {}, monday, S.order.length * 7))) for (const t of list) { const at = Rota.gap(monday, t.date) % (S.order.length * 7); if (at >= 0) (busy[at] = busy[at] || []).push(t.who) }
-    const t = P[b.id]?.list.find(t => t.date === today), pin = t && S.order.includes(t.who) && !(busy[Rota.place(1, today)] || []).includes(t.who) ? { [Rota.place(1, today)]: t.who } : {};
-    c.order = Rota.fair(S.order, pin, busy); c.weekly = true; c.every = 1; c.now = 1;
+    const c = S.chores[b.id], others = {}, t = P[b.id]?.list.find(t => t.date === today);
+    for (const [i, x] of Object.entries(S.chores)) if (i !== b.id) others[i] = { ...x, offset: x.first ? round(x).indexOf(x.first) : x.offset };
+    // Tonight stays with whoever has it now
+    c.order = fairOrder(S.order, others, today, t?.who); c.weekly = true; c.every = 1; c.now = 1;
     settings(); $('#now' + b.id).focus();
   },
   addc: () => { const id = newId(); S.chores[id] = { name: '', every: 7, start: today }; settings(); $('#c' + id).focus() },
