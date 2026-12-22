@@ -207,8 +207,12 @@ function keepSettings() {
   S.order = S.order.filter(i => S.people[i].name.trim());
   if (S.order.length < 2) return $('#smsg').textContent = 'Keep at least 2 people';
   if (!Object.keys(S.chores).length) return $('#smsg').textContent = 'Keep at least 1 job';
+  for (const c of Object.values(S.chores)) if (c.weekly) {
+    const out = S.order.filter(i => !c.order.includes(i)), gone = c.order.some(i => !S.order.includes(i));
+    if (out.length || gone) return $('#smsg').textContent = `${out.length ? out.map(i => S.people[i].name).join(' and ') + (out.length > 1 ? ' have' : ' has') : 'Someone who left still has'} ${out.length ? 'no' : ''} nights in ${c.name}. Press Shuffle fairly above, then save`.replace(/ +/g, ' ');
+  }
   const old = H.setup, ch = { 'setup/house': S.house.trim(), 'setup/forfeit': S.forfeit.trim() };
-  const again = JSON.stringify(old.order) !== JSON.stringify(S.order);
+  const again = JSON.stringify(old.order) !== JSON.stringify(S.order), pairs = {};
   for (const i of S.order) S.people[i].name = S.people[i].name.trim();
   // Past nights stay in the list, so only a real change to who or when starts it again
   let k = 0;
@@ -226,6 +230,17 @@ function keepSettings() {
     const was = old.chores[i], moved = !was || was.every !== c.every || was.start !== c.start;
     if ((again || moved) && c.start < today) { while (c.start < today) c.start = Rota.add(c.start, c.every) }
     if (c.order) c.order = c.order.filter(p => S.people[p] && S.order.includes(p));
+    if (again && c.order && !first) {
+      // Whoever is next stays next. New people go in the middle and at the end, and a second job on
+      // the same day runs half a round behind, so pairs stay together and nobody gets both jobs
+      const day = c.every + '/' + c.start, half = Math.ceil(S.order.length / 2);
+      if (!pairs[day]) {
+        const own = c.order.filter(p => S.order.includes(p)), next = own.indexOf(P[i]?.list.find(t => t.date === c.start)?.who), line = [...own.slice(Math.max(0, next)), ...own.slice(0, Math.max(0, next))], at = Math.floor(line.length / 2);
+        S.order.filter(p => !own.includes(p)).forEach((p, k) => k % 2 ? line.push(p) : line.splice(at + Math.floor(k / 2), 0, p));
+        pairs[day] = line; c.order = line;
+      } else c.order = [...pairs[day].slice(half), ...pairs[day].slice(0, half)];
+      c.offset = 0; continue;
+    }
     if (first && S.order.includes(first)) { c.offset = round(c).indexOf(first); continue }
     if ((again || !was) && !c.order) c.offset = c.every === 1 ? 0 : (Math.floor(S.order.length / 2) + k++) % S.order.length;
   }
