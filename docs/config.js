@@ -1,4 +1,3 @@
-// Paste your Firebase database address between the quotes, for example
-// https://turnsape-default-rtdb.asia-southeast1.firebasedatabase.app
-// While it is empty, everything stays on this phone only.
-const DATABASE = '';
+// The house list lives in this Firebase database. The address is not a password:
+// a house can only be opened with the long secret code in its own link.
+const DATABASE = 'https://turn-sape-default-rtdb.asia-southeast1.firebasedatabase.app';
