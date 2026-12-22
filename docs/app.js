@@ -275,5 +275,10 @@ if (DEMO) {
   history.replaceState(null, '', '#' + code); save('turnsape-code', code);
   Sync.open(code, draw); draw();
 }
-if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.START_DEMO) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && /^https:|localhost/.test(location.protocol + location.hostname) && !window.START_DEMO) {
+  // When a newer version takes over, open it straight away, but never while someone is typing
+  const had = navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !/INPUT|SELECT/.test(document.activeElement?.tagName) && !box.open) location.reload() });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+}
 addEventListener('hashchange', () => { if (!DEMO && location.hash.slice(1) !== code) location.reload() });
