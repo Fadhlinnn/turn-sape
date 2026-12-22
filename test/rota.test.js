@@ -35,7 +35,7 @@ test('a job can have its own order, and pairs stay together', () => {
   assert.equal(w('sweep').slice(0, 8), 'ehdbcagf'); assert.equal(w('mop').slice(0, 8), 'cagfehdb');
   s.people.z = { name: 'z' }; s.order.push('z'); assert.equal(R.plan(s, {}, '2026-12-01', 130).sweep.list[8].who, 'z');
 });
-test('1 am still belongs to the night before', () => { assert.equal(R.tonight(new Date(2026, 11, 23, 1, 0)), '2026-12-22'); assert.equal(R.tonight(new Date(2026, 11, 23, 6, 0)), '2026-12-23') });
+test('the turn changes at midnight', () => { assert.equal(R.tonight(new Date(2026, 11, 22, 23, 59)), '2026-12-22'); assert.equal(R.tonight(new Date(2026, 11, 23, 0, 0)), '2026-12-23') });
 test('streak and score', () => {
   const slots = { 'trash_2026-12-02': done('a'), 'trash_2026-12-03': done('d', 'c') }, p = R.plan(S(), slots, '2026-12-04');
   assert.equal(R.streak(p.trash.list, '2026-12-04'), 2);

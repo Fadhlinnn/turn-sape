@@ -15,8 +15,8 @@ const Rota = (() => {
   const day = s => { const [y, m, d] = s.split('-'); return new Date(+y, m - 1, +d, 12) };
   const add = (s, n) => { const d = day(s); d.setDate(d.getDate() + n); return iso(d) };
   const gap = (a, b) => Math.round((day(b) - day(a)) / 864e5);
-  /** A night lasts until 5 am, so trash taken out at 1 am still counts for the night before. */
-  const tonight = (now = new Date()) => iso(new Date(now.getTime() - 5 * 36e5));
+  /** The turn changes at midnight, by the phone's own clock. */
+  const tonight = (now = new Date()) => iso(now);
 
   function plan(setup, slots, today, ahead = 60) {
     const people = setup.people || {}, order = (setup.order || []).filter(id => people[id]);
