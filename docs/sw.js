@@ -1,5 +1,5 @@
 // Always uses the newest version when there is internet, and the saved copy when there is none.
-const NAME = 'turnsape-5', FILES = ['./', 'index.html', 'style.css', 'config.js', 'rota.js', 'sync.js', 'app.js', 'font.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const NAME = 'turnsape-6', FILES = ['./', 'index.html', 'style.css', 'config.js', 'rota.js', 'sync.js', 'app.js', 'font.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 addEventListener('install', e => e.waitUntil(caches.open(NAME).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(all => Promise.all(all.filter(n => n.startsWith('turnsape-') && n !== NAME).map(n => caches.delete(n)))).then(() => clients.claim())));
 addEventListener('fetch', e => {

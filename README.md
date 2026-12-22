@@ -2,12 +2,13 @@
 
 *"Whose turn is it?"* A shared chore list for a rented house. I share one with 7 classmates, and a poster in the WhatsApp group didn't stop the arguments about the trash.
 
-<img src="screenshots/now.png" width="260" alt="Tonight's name in large letters"> <img src="screenshots/my-turns.png" width="260" alt="My upcoming turns">
+<img src="screenshots/now.png" width="260" alt="Tonight's name in large letters"> <img src="screenshots/my-turns.png" width="260" alt="My upcoming turns"> <img src="screenshots/timetable.png" width="260" alt="The fair 8 week timetable">
 
 ## Why a house would use it
 
 - **Nothing to install and no login:** open the link from WhatsApp, tap your name, and keep it on the home screen if you like
 - **One name, one colour:** the whole screen shows who is on tonight
+- **A fair draw:** a random 8 week timetable where all 8 people get 7 nights, and each day of the week once
 - **Skipping doesn't work:** a missed turn stays yours until you do it
 - **Helping pays off:** cover for someone, and they take your next turn
 - **Fair excuses:** agree a swap, or mark the days you're away

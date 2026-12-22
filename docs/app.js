@@ -303,8 +303,11 @@ setInterval(() => { if (Rota.tonight() !== today) draw() }, 60000);
 function demo() {
   const names = ['Adam', 'Danish', 'Haziq', 'Irfan', 'Aiman', 'Syafiq', 'Zul', 'Kamal'], people = {}, slots = {};
   names.forEach((n, i) => people['p' + i] = { name: n, colour: i });
-  const start = Rota.add(today, -21), setup = { house: 'Rumah No. 12', people, order: ['p3', 'p5', 'p1', 'p7', 'p0', 'p2', 'p6', 'p4'], forfeit: 'buys teh tarik for the house', chores: { trash: { name: 'Trash', every: 1, start, offset: 0 }, sweep: { name: 'Sweep the floor', every: 14, start: Rota.add(today, -12), offset: 4 }, mop: { name: 'Mop the floor', every: 14, start: Rota.add(today, -12), offset: 6 } } };
-  for (let i = 0; i < 21; i++) {
+  // Three weeks of history before this one. The draw is the same every time, so the example does not jump about
+  const start = Rota.add(today, -21 - (Rota.day(today).getDay() + 6) % 7), days = Rota.gap(start, today), order = ['p3', 'p5', 'p1', 'p7', 'p0', 'p2', 'p6', 'p4'];
+  let seed = 12; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const setup = { house: 'Rumah No. 12', people, order, forfeit: 'buys teh tarik for the house', chores: { trash: { name: 'Trash', every: 1, weekly: true, start, offset: 0, order: Rota.fair(order, {}, {}, random) }, sweep: { name: 'Sweep the floor', every: 14, start: Rota.add(today, -12), offset: 4 }, mop: { name: 'Mop the floor', every: 14, start: Rota.add(today, -12), offset: 6 } } };
+  for (let i = 0; i < days; i++) {
     const d = Rota.add(start, i), t = Rota.plan(setup, slots, d, 0).trash.list.at(-1);
     if (i === 4 || i === 13) continue;
     slots[t.key] = { done: { by: i === 16 ? 'p0' : t.who, who: t.who, at: +Rota.day(d) + 9.6 * 36e5 + i * 1e5 } };
